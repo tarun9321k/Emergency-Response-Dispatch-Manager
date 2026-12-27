@@ -1,5 +1,4 @@
 package dispatch;
-
 import units.ResponseUnit;
 import incidents.Incident;
 import capabilities.FuelPowered;
@@ -25,9 +24,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import units.SecurityUnit;
 import incidents.SecurityIncident;
-
 public class DispatchManager {
-
     private ResponseUnit[] units;
     private Incident[] incidents;
     private int unitCount;
@@ -37,7 +34,6 @@ public class DispatchManager {
         if (index<0 || index>=unitCount) return null;
         return units[index];
     }
-
     public Incident findIncidentByIndex(int index) {
         if (index<0 || index>=incidentCount) return null;
         return incidents[index];
@@ -45,7 +41,6 @@ public class DispatchManager {
     public DispatchManager() {
         this(50, 100);
     }
-
     public DispatchManager(int maxUnits, int maxIncidents) {
         this.units=new ResponseUnit[maxUnits];
         this.incidents=new Incident[maxIncidents];
@@ -53,11 +48,9 @@ public class DispatchManager {
         this.incidentCount=0;
         this.policy=new DispatchPolicy();
     }
-
     public DispatchPolicy getPolicy() {
         return policy;
     }
-
     // ================= 8.1 Adding Response Units =================
     public void addUnit(ResponseUnit unit) {
         if (unit==null) {
@@ -75,22 +68,22 @@ public class DispatchManager {
 
     // ================= 8.2 Adding Incidents =================
     public void addIncident(Incident incident) {
-        if (incident == null) {
+        if (incident== null) {
             throw new InvalidOperationException("Incident cannot be null");
         }
         if (findIncident(incident.getId()) != null) {
             throw new DuplicateIdException("An incident with ID " + incident.getId() + " already exists");
         }
-        if (incidentCount == incidents.length) {
+        if (incidentCount ==incidents.length) {
             throw new InvalidOperationException("No space remaining to add another incident");
         }
-        incidents[incidentCount] = incident;
+        incidents[incidentCount]= incident;
         incidentCount++;
     }
 
     // ================= 8.3 Searching =================
     public ResponseUnit findUnit(String id) {
-        for (int i = 0; i < unitCount; i++) {
+        for (int i = 0; i< unitCount; i++) {
             if (units[i].getId().equals(id)) {
                 return units[i];
             }
@@ -99,7 +92,7 @@ public class DispatchManager {
     }
 
     public Incident findIncident(String id) {
-        for (int i = 0; i < incidentCount; i++) {
+        for (int i=0; i< incidentCount; i++) {
             if (incidents[i].getId().equals(id)) {
                 return incidents[i];
             }
@@ -109,14 +102,14 @@ public class DispatchManager {
 
     // ================= 8.4 Removing Response Units =================
     public void removeUnit(String id) {
-        int index = -1;
-        for (int i = 0; i < unitCount; i++) {
+        int index= -1;
+        for (int i= 0; i< unitCount; i++) {
             if (units[i].getId().equals(id)) {
-                index = i;
+                index= i;
                 break;
             }
         }
-        if (index == -1) {
+        if (index== -1) {
             throw new InvalidOperationException("No unit found with ID " + id);
         }
         if (!units[index].isAvailable()) {
@@ -131,14 +124,14 @@ public class DispatchManager {
 
     // ================= 8.5 Removing Incidents =================
     public void removeIncident(String id) {
-        int index = -1;
-        for (int i = 0; i < incidentCount; i++) {
+        int index= -1;
+        for (int i= 0; i < incidentCount; i++) {
             if (incidents[i].getId().equals(id)) {
                 index = i;
                 break;
             }
         }
-        if (index == -1) {
+        if (index==-1) {
             throw new InvalidOperationException("No incident found with ID " + id);
         }
         if (incidents[index].getStatus().equals("ASSIGNED")) {
