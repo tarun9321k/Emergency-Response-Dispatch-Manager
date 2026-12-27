@@ -1,0 +1,70 @@
+package dispatch;
+
+public class DispatchPolicy {
+    private double lowFuelThreshold;
+    private double lowFuelPenalty;
+    private double lowBatteryThreshold;
+    private double lowBatteryPenalty;
+    private double lowWaterThreshold;
+    private double lowWaterPenalty;
+    private double lowSupplyThreshold;
+    private double lowSupplyPenalty;
+    public DispatchPolicy() {
+        this.lowFuelThreshold=0.25;
+        this.lowFuelPenalty=12;
+        this.lowBatteryThreshold=0.30;
+        this.lowBatteryPenalty=15;
+        this.lowWaterThreshold=0.40;
+        this.lowWaterPenalty=20;
+        this.lowSupplyThreshold=0.25;
+        this.lowSupplyPenalty=10;
+    }
+    public double getLowFuelThreshold()
+    { return lowFuelThreshold;
+    }
+    public void setLowFuelThreshold(double v) {
+        this.lowFuelThreshold=v;
+    }
+    public double getLowFuelPenalty() {
+        return lowFuelPenalty;
+    }
+    public void setLowFuelPenalty(double v) {
+        this.lowFuelPenalty=v;
+    }
+    public double getLowBatteryThreshold() {
+        return lowBatteryThreshold;
+    }
+    public void setLowBatteryThreshold(double v) {
+        this.lowBatteryThreshold=v;
+    }
+    public double getLowBatteryPenalty() {
+        return lowBatteryPenalty;
+    }
+    public void setLowBatteryPenalty(double v) {
+        this.lowBatteryPenalty=v;
+    }
+    public double getLowWaterThreshold() {
+        return lowWaterThreshold;
+    }
+    public void setLowWaterThreshold(double v) {
+        this.lowWaterThreshold=v;
+    }
+    public double getLowWaterPenalty() {
+        return lowWaterPenalty;
+    }
+    public void setLowWaterPenalty(double v) {
+        this.lowWaterPenalty=v;
+    }
+    public double getLowSupplyThreshold() {
+        return lowSupplyThreshold;
+    }
+    public void setLowSupplyThreshold(double v) {
+        this.lowSupplyThreshold=v;
+    }
+    public double getLowSupplyPenalty() {
+        return lowSupplyPenalty;
+    }
+    public void setLowSupplyPenalty(double v) {
+        this.lowSupplyPenalty=v;
+    }
+}
