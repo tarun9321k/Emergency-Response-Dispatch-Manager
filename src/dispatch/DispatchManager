@@ -1,0 +1,675 @@
+package dispatch;
+
+import units.ResponseUnit;
+import incidents.Incident;
+import capabilities.FuelPowered;
+import capabilities.BatteryPowered;
+import capabilities.WaterCarrier;
+import capabilities.SupplyCarrier;
+import capabilities.PatientCarrier;
+import exceptions.InvalidOperationException;
+import exceptions.DuplicateIdException;
+import exceptions.NoSuitableUnitException;
+import units.Ambulance;
+import units.FireEngine;
+import units.RepairVan;
+import units.SearchDrone;
+import incidents.MedicalIncident;
+import incidents.FireIncident;
+import incidents.InfrastructureIncident;
+import incidents.SearchIncident;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.FileReader;
+import java.io.FileWriter;
+import java.io.IOException;
+import units.SecurityUnit;
+import incidents.SecurityIncident;
+
+public class DispatchManager {
+
+    private ResponseUnit[] units;
+    private Incident[] incidents;
+    private int unitCount;
+    private int incidentCount;
+    private DispatchPolicy policy;
+    public ResponseUnit findUnitByIndex(int index) {
+        if (index<0 || index>=unitCount) return null;
+        return units[index];
+    }
+
+    public Incident findIncidentByIndex(int index) {
+        if (index<0 || index>=incidentCount) return null;
+        return incidents[index];
+    }
+    public DispatchManager() {
+        this(50, 100);
+    }
+
+    public DispatchManager(int maxUnits, int maxIncidents) {
+        this.units=new ResponseUnit[maxUnits];
+        this.incidents=new Incident[maxIncidents];
+        this.unitCount=0;
+        this.incidentCount=0;
+        this.policy=new DispatchPolicy();
+    }
+
+    public DispatchPolicy getPolicy() {
+        return policy;
+    }
+
+    // ================= 8.1 Adding Response Units =================
+    public void addUnit(ResponseUnit unit) {
+        if (unit==null) {
+            throw new InvalidOperationException("Unit cannot be null");
+        }
+        if (findUnit(unit.getId()) != null) {
+            throw new DuplicateIdException("A unit with ID " + unit.getId() + " already exists");
+        }
+        if (unitCount == units.length) {
+            throw new InvalidOperationException("No space remaining to add another unit");
+        }
+        units[unitCount] = unit;
+        unitCount++;
+    }
+
+    // ================= 8.2 Adding Incidents =================
+    public void addIncident(Incident incident) {
+        if (incident == null) {
+            throw new InvalidOperationException("Incident cannot be null");
+        }
+        if (findIncident(incident.getId()) != null) {
+            throw new DuplicateIdException("An incident with ID " + incident.getId() + " already exists");
+        }
+        if (incidentCount == incidents.length) {
+            throw new InvalidOperationException("No space remaining to add another incident");
+        }
+        incidents[incidentCount] = incident;
+        incidentCount++;
+    }
+
+    // ================= 8.3 Searching =================
+    public ResponseUnit findUnit(String id) {
+        for (int i = 0; i < unitCount; i++) {
+            if (units[i].getId().equals(id)) {
+                return units[i];
+            }
+        }
+        return null;
+    }
+
+    public Incident findIncident(String id) {
+        for (int i = 0; i < incidentCount; i++) {
+            if (incidents[i].getId().equals(id)) {
+                return incidents[i];
+            }
+        }
+        return null;
+    }
+
+    // ================= 8.4 Removing Response Units =================
+    public void removeUnit(String id) {
+        int index = -1;
+        for (int i = 0; i < unitCount; i++) {
+            if (units[i].getId().equals(id)) {
+                index = i;
+                break;
+            }
+        }
+        if (index == -1) {
+            throw new InvalidOperationException("No unit found with ID " + id);
+        }
+        if (!units[index].isAvailable()) {
+            throw new InvalidOperationException("Cannot remove unit " + id + ": currently assigned");
+        }
+        for (int i = index; i < unitCount - 1; i++) {
+            units[i] = units[i + 1];
+        }
+        units[unitCount - 1] = null;
+        unitCount--;
+    }
+
+    // ================= 8.5 Removing Incidents =================
+    public void removeIncident(String id) {
+        int index = -1;
+        for (int i = 0; i < incidentCount; i++) {
+            if (incidents[i].getId().equals(id)) {
+                index = i;
+                break;
+            }
+        }
+        if (index == -1) {
+            throw new InvalidOperationException("No incident found with ID " + id);
+        }
+        if (incidents[index].getStatus().equals("ASSIGNED")) {
+            throw new InvalidOperationException("Cannot remove incident " + id + ": currently assigned");
+        }
+        for (int i = index; i < incidentCount - 1; i++) {
+            incidents[i] = incidents[i + 1];
+        }
+        incidents[incidentCount - 1] = null;
+        incidentCount--;
+    }
+
+    // ================= 9. Automatic Dispatch =================
+    public ResponseUnit dispatchBestUnit(String incidentId) {
+        Incident incident = findIncident(incidentId);
+        if (incident == null) {
+            throw new InvalidOperationException("No incident found with ID " + incidentId);
+        }
+        if (!incident.getStatus().equals("OPEN")) {
+            throw new InvalidOperationException("Incident " + incidentId + " is not OPEN");
+        }
+
+        ResponseUnit best = null;
+        double bestScore = 0;
+
+        for (int i = 0; i < unitCount; i++) {
+            ResponseUnit candidate = units[i];
+
+            if (!candidate.isAvailable()) continue;
+            if (!candidate.canHandle(incident)) continue;
+            if (!candidate.hasResourcesFor(incident)) continue;
+
+            double score = candidate.calculateDispatchScore(incident, policy);
+
+            if (best == null
+                    || score < bestScore
+                    || (score == bestScore && candidate.getId().compareTo(best.getId()) < 0)) {
+                best = candidate;
+                bestScore = score;
+            }
+        }
+
+        if (best == null) {
+            throw new NoSuitableUnitException("No suitable unit available for incident " + incidentId);
+        }
+
+        // 9.2 Successful Dispatch
+        best.assignToIncident(incident.getId());
+        incident.assignUnit(best.getId());
+        best.move(incident.getDistanceFromBase());
+
+        return best;
+    }
+
+    // ================= 10. Dispatch Decision Trace =================
+    public void displayDispatchCandidates(String incidentId) {
+        Incident incident = findIncident(incidentId);
+        if (incident == null) {
+            throw new InvalidOperationException("No incident found with ID " + incidentId);
+        }
+
+        System.out.println("Incident: " + incident.getId());
+        System.out.println("Description: " + incident.getDescription());
+        System.out.println("Severity: " + incident.getSeverity());
+
+        ResponseUnit best = null;
+        double bestScore = 0;
+
+        for (int i = 0; i < unitCount; i++) {
+            ResponseUnit candidate = units[i];
+
+            if (!candidate.isAvailable()) {
+                System.out.println(candidate.getId() + " REJECTED Currently assigned");
+            } else if (!candidate.canHandle(incident)) {
+                System.out.println(candidate.getId() + " REJECTED Capability mismatch");
+            } else if (!candidate.hasResourcesFor(incident)) {
+                System.out.println(candidate.getId() + " REJECTED Insufficient resources");
+            } else {
+                double score = candidate.calculateDispatchScore(incident, policy);
+                System.out.println(candidate.getId() + " ELIGIBLE Score = " + score);
+
+                if (best == null
+                        || score < bestScore
+                        || (score == bestScore && candidate.getId().compareTo(best.getId()) < 0)) {
+                    best = candidate;
+                    bestScore = score;
+                }
+            }
+        }
+
+        System.out.println("Best candidate: " + (best == null ? "None" : best.getId()));
+    }
+
+    // ================= 11. Resolving an Incident =================
+    public void resolveIncident(String incidentId) {
+        Incident incident = findIncident(incidentId);
+        if (incident == null) {
+            throw new InvalidOperationException("No incident found with ID " + incidentId);
+        }
+        if (!incident.getStatus().equals("ASSIGNED")) {
+            throw new InvalidOperationException("Incident " + incidentId + " is not ASSIGNED");
+        }
+
+        ResponseUnit unit = findUnit(incident.getAssignedUnitId());
+        if (unit == null) {
+            throw new InvalidOperationException("Assigned unit not found for incident " + incidentId);
+        }
+
+        if (unit instanceof PatientCarrier) {
+            PatientCarrier carrier = (PatientCarrier) unit;
+            carrier.releasePatients(carrier.getCurrentPatients());
+        }
+        if (unit instanceof WaterCarrier) {
+            ((WaterCarrier) unit).useWater(incident.getWorkload());
+        }
+        if (unit instanceof SupplyCarrier) {
+            ((SupplyCarrier) unit).useSupplies((int) incident.getWorkload());
+        }
+        if (unit instanceof BatteryPowered && !(unit instanceof PatientCarrier)) {
+            // SearchDrone consumes battery for the search itself, separate from travel
+            ((BatteryPowered) unit).consumeBattery(incident.getWorkload());
+        }
+
+        // 11.5 Return Journey
+        unit.move(incident.getDistanceFromBase());
+        unit.releaseFromIncident();
+        unit.incrementCompletedIncidents();
+
+        incident.resolve();
+    }
+
+    // ================= 12. Resource Management =================
+    public void refuelAll(double amount) {
+        for (int i = 0; i < unitCount; i++) {
+            if (units[i] instanceof FuelPowered) {
+                ((FuelPowered) units[i]).refuel(amount);
+            }
+        }
+    }
+
+    public void rechargeAll(double amount) {
+        for (int i = 0; i < unitCount; i++) {
+            if (units[i] instanceof BatteryPowered) {
+                ((BatteryPowered) units[i]).recharge(amount);
+            }
+        }
+    }
+
+    public void refillAllWater(double amount) {
+        for (int i = 0; i < unitCount; i++) {
+            if (units[i] instanceof WaterCarrier) {
+                ((WaterCarrier) units[i]).refillWater(amount);
+            }
+        }
+    }
+
+    public void restockAllSupplies(int amount) {
+        for (int i = 0; i < unitCount; i++) {
+            if (units[i] instanceof SupplyCarrier) {
+                ((SupplyCarrier) units[i]).loadSupplies(amount);
+            }
+        }
+    }
+
+    // ================= 13. Reporting =================
+    public String generateReport() {
+        int available = 0;
+        double totalDistance = 0;
+        int totalCompleted = 0;
+        ResponseUnit topUnit = null;
+
+        for (int i = 0; i < unitCount; i++) {
+            if (units[i].isAvailable()) available++;
+            totalDistance += units[i].getTotalDistanceTravelled();
+            totalCompleted += units[i].getCompletedIncidents();
+            if (topUnit == null || units[i].getCompletedIncidents() > topUnit.getCompletedIncidents()) {
+                topUnit = units[i];
+            }
+        }
+
+        int open = 0, assigned = 0, resolved = 0, severeUnresolved = 0, unserviceable = 0;
+        Incident topPriorityOpen = null;
+
+        for (int i = 0; i < incidentCount; i++) {
+            Incident inc = incidents[i];
+            if (inc.getStatus().equals("OPEN")) {
+                open++;
+                if (topPriorityOpen == null || inc.getPriorityWeight() > topPriorityOpen.getPriorityWeight()) {
+                    topPriorityOpen = inc;
+                }
+                if (!isServiceable(inc)) {
+                    unserviceable++;
+                }
+            } else if (inc.getStatus().equals("ASSIGNED")) {
+                assigned++;
+            } else if (inc.getStatus().equals("RESOLVED")) {
+                resolved++;
+            }
+            if (!inc.getStatus().equals("RESOLVED") && inc.getSeverity() >= 4) {
+                severeUnresolved++;
+            }
+        }
+
+        StringBuilder report = new StringBuilder();
+        report.append("Total Response Units: ").append(unitCount).append("\n");
+        report.append("Available Units: ").append(available).append("\n");
+        report.append("Busy Units: ").append(unitCount - available).append("\n");
+        report.append("Total Distance Travelled: ").append(totalDistance).append(" km\n");
+        report.append("Total Incidents Completed: ").append(totalCompleted).append("\n");
+        report.append("OPEN Incidents: ").append(open).append("\n");
+        report.append("ASSIGNED Incidents: ").append(assigned).append("\n");
+        report.append("RESOLVED Incidents: ").append(resolved).append("\n");
+        report.append("Unresolved Severity 4/5 Incidents: ").append(severeUnresolved).append("\n");
+        report.append("Top Unit (by completed incidents): ")
+                .append(topUnit == null ? "None" : topUnit.getId()).append("\n");
+        report.append("Highest-Priority OPEN Incident: ")
+                .append(topPriorityOpen == null ? "None" : topPriorityOpen.getId()).append("\n");
+        report.append("Currently Unserviceable Incidents: ").append(unserviceable).append("\n");
+
+        return report.toString();
+    }
+
+    // ================= 13.1 Currently Unserviceable Incidents =================
+    private boolean isServiceable(Incident incident) {
+        for (int i = 0; i < unitCount; i++) {
+            ResponseUnit u = units[i];
+            if (u.isAvailable() && u.canHandle(incident) && u.hasResourcesFor(incident)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean anyCapableUnitExists(Incident incident) {
+        for (int i = 0; i < unitCount; i++) {
+            ResponseUnit u = units[i];
+            if (u.isAvailable() && u.canHandle(incident)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public void displayUnserviceableIncidents() {
+        boolean foundAny = false;
+        System.out.println("Currently Unserviceable Incidents");
+
+        for (int i = 0; i < incidentCount; i++) {
+            Incident inc = incidents[i];
+            if (!inc.getStatus().equals("OPEN")) continue;
+
+            if (!isServiceable(inc)) {
+                foundAny = true;
+                String reason = anyCapableUnitExists(inc) ? "Insufficient resources" : "No suitable available unit";
+                System.out.println(inc.getId() + " " + inc.getRequiredCapability() + " " + reason);
+            }
+        }
+
+        if (!foundAny) {
+            System.out.println("All open incidents are currently serviceable.");
+        }
+    }
+
+
+    public void saveState(String prefix) {
+        try {
+            saveUnits(prefix + "_units.csv");
+            saveIncidents(prefix + "_incidents.csv");
+        } catch (IOException e) {
+            throw new InvalidOperationException("Failed to save state: " + e.getMessage());
+        }
+    }
+
+    public void loadState(String prefix) {
+        try {
+            loadUnits(prefix + "_units.csv");
+            loadIncidents(prefix + "_incidents.csv");
+        } catch (IOException e) {
+            throw new InvalidOperationException("Failed to load state: " + e.getMessage());
+        }
+    }
+
+    private void saveUnits(String filename) throws IOException {
+        try (BufferedWriter writer = new BufferedWriter(new FileWriter(filename))) {
+            for (int i = 0; i < unitCount; i++) {
+                writer.write(unitToLine(units[i]));
+                writer.newLine();
+            }
+        }
+    }
+
+    private String unitToLine(ResponseUnit unit) {
+        String type;
+        double trafficFactor = -1, fuel = -1, battery = -1, water = -1;
+        int supply = -1, patients = -1;
+
+        if (unit instanceof Ambulance) {
+            type = "AMBULANCE";
+            Ambulance a = (Ambulance) unit;
+            trafficFactor = a.getTrafficFactor();
+            fuel = a.getFuelLevel();
+            patients = a.getCurrentPatients();
+        } else if (unit instanceof FireEngine) {
+            type = "FIREENGINE";
+            FireEngine f = (FireEngine) unit;
+            trafficFactor = f.getTrafficFactor();
+            fuel = f.getFuelLevel();
+            water = f.getWaterLevel();
+        } else if (unit instanceof RepairVan) {
+            type = "REPAIRVAN";
+            RepairVan r = (RepairVan) unit;
+            trafficFactor = r.getTrafficFactor();
+            fuel = r.getFuelLevel();
+            supply = r.getSupplyLevel();
+
+        }
+        else if (unit instanceof SecurityUnit) {
+        type = "SECURITY";
+        SecurityUnit s= (SecurityUnit) unit;
+        trafficFactor= s.getTrafficFactor();
+        fuel= s.getFuelLevel();
+        supply= s.getSupplyLevel();
+    }
+        else if (unit instanceof SearchDrone) {
+            type= "SEARCHDRONE";
+            battery= ((SearchDrone) unit).getBatteryLevel();
+        }
+        else {
+            type= "UNKNOWN";
+        }
+
+        return type + "," + unit.getId() + "," + unit.getName() + "," + unit.getMaxSpeed() + ","
+                + unit.getTotalDistanceTravelled() + "," + unit.isAvailable() + ","
+                + (unit.getAssignedIncidentId() == null ? "-" : unit.getAssignedIncidentId()) + ","
+                + unit.getCompletedIncidents() + "," + trafficFactor + "," + fuel + "," + battery + ","
+                + water + "," + supply + "," + patients;
+    }
+
+    private void loadUnits(String filename) throws IOException {
+        units = new ResponseUnit[units.length];
+        unitCount = 0;
+
+        try (BufferedReader reader= new BufferedReader(new FileReader(filename))) {
+            String line;
+            while ((line= reader.readLine()) != null) {
+                if (line.trim().isEmpty()) continue;
+                try {
+                    ResponseUnit unit= parseUnitLine(line);
+                    if (unitCount< units.length) {
+                        units[unitCount]= unit;
+                        unitCount++;
+                    }
+                } catch (Exception e) {
+                    System.out.println("Skipping malformed unit record: " + line);
+                }
+            }
+        }
+    }
+
+    private ResponseUnit parseUnitLine(String line) {
+        String[] p= line.split(",", -1);
+        String type= p[0];
+        String id= p[1];
+        String name= p[2];
+        double maxSpeed= Double.parseDouble(p[3]);
+        double totalDistance= Double.parseDouble(p[4]);
+        boolean available= Boolean.parseBoolean(p[5]);
+        String assignedIncidentId= p[6].equals("-") ? null : p[6];
+        int completed= Integer.parseInt(p[7]);
+        double trafficFactor= Double.parseDouble(p[8]);
+        double fuel= Double.parseDouble(p[9]);
+        double battery= Double.parseDouble(p[10]);
+        double water= Double.parseDouble(p[11]);
+        int supply= (int) Double.parseDouble(p[12]);
+        int patients= (int) Double.parseDouble(p[13]);
+
+        ResponseUnit unit;
+        switch (type) {
+            case "AMBULANCE": {
+                Ambulance a= new Ambulance(id, name, maxSpeed, trafficFactor);
+                a.restoreFuelLevel(fuel);
+                a.restorePatients(patients);
+                unit= a;
+                break;
+            }
+            case "FIREENGINE": {
+                FireEngine f = new FireEngine(id, name, maxSpeed, trafficFactor);
+                f.restoreFuelLevel(fuel);
+                f.restoreWaterLevel(water);
+                unit= f;
+                break;
+            }
+            case "REPAIRVAN": {
+                RepairVan r = new RepairVan(id, name, maxSpeed, trafficFactor);
+                r.restoreFuelLevel(fuel);
+                r.restoreSupplyLevel(supply);
+                unit= r;
+                break;
+            }
+            case "SEARCHDRONE": {
+                SearchDrone s = new SearchDrone(id, name, maxSpeed);
+                s.restoreBatteryLevel(battery);
+                unit= s;
+
+                break;
+            }
+            case "SECURITY": {
+                SecurityUnit s= new SecurityUnit(id, name, maxSpeed, trafficFactor);
+                s.restoreFuelLevel(fuel);
+                s.restoreSupplyLevel(supply);
+                unit= s;
+                break;
+            }
+            default:
+                throw new InvalidOperationException("Unknown unit type: " + type);
+        }
+
+        unit.restoreState(totalDistance, available, assignedIncidentId, completed);
+        return unit;
+    }
+
+    private void saveIncidents(String filename) throws IOException {
+        try (BufferedWriter writer= new BufferedWriter(new FileWriter(filename))) {
+            for (int i= 0; i < incidentCount; i++) {
+                writer.write(incidentToLine(incidents[i]));
+                writer.newLine();
+            }
+        }
+    }
+
+    private String incidentToLine(Incident incident) {
+        String type, extra1 = "-", extra2 = "-";
+
+        if (incident instanceof MedicalIncident) {
+            type= "MEDICAL";
+            MedicalIncident m = (MedicalIncident) incident;
+            extra1= String.valueOf(m.getPatientCount());
+            extra2= String.valueOf(m.getCriticalPatients());
+        } else if (incident instanceof FireIncident) {
+            type= "FIRE";
+            FireIncident f= (FireIncident) incident;
+            extra1= String.valueOf(f.getAffectedArea());
+            extra2= String.valueOf(f.isHazardousMaterial());
+        } else if (incident instanceof InfrastructureIncident) {
+            type= "INFRASTRUCTURE";
+            InfrastructureIncident inf = (InfrastructureIncident) incident;
+            extra1= String.valueOf(inf.getAffectedUsers());
+            extra2= String.valueOf(inf.isCriticalService());
+        } else if (incident instanceof SearchIncident) {
+            type= "SEARCH";
+            SearchIncident s = (SearchIncident) incident;
+            extra1= String.valueOf(s.getMissingPersons());
+            extra2= String.valueOf(s.getSearchArea());
+        }
+        else if (incident instanceof SecurityIncident) {
+        type = "SECURITY";
+        SecurityIncident s = (SecurityIncident) incident;
+        extra1 = String.valueOf(s.getPeopleAtRisk());
+        extra2 = String.valueOf(s.isWeaponsInvolved());
+    }else {
+            type = "GENERAL";
+        }
+
+        return type + "," + incident.getId() + "," + incident.getDescription() + "," + incident.getDistanceFromBase()
+                + "," + incident.getSeverity() + "," + incident.getStatus() + ","
+                + (incident.getAssignedUnitId() == null ? "-" : incident.getAssignedUnitId())
+                + "," + extra1 + "," + extra2;
+    }
+
+    private void loadIncidents(String filename) throws IOException {
+        incidents= new Incident[incidents.length];
+        incidentCount= 0;
+
+        try (BufferedReader reader= new BufferedReader(new FileReader(filename))) {
+            String line;
+            while ((line= reader.readLine())!= null) {
+                if (line.trim().isEmpty()) continue;
+                try {
+                    Incident incident= parseIncidentLine(line);
+                    if (incidentCount< incidents.length) {
+                        incidents[incidentCount]= incident;
+                        incidentCount++;
+                    }
+                } catch (Exception e) {
+                    System.out.println("Skipping malformed incident record: " + line);
+                }
+            }
+        }
+    }
+
+    private Incident parseIncidentLine(String line) {
+        String[] p= line.split(",", -1);
+        String type= p[0];
+        String id= p[1];
+        String description= p[2];
+        double distance= Double.parseDouble(p[3]);
+        int severity= Integer.parseInt(p[4]);
+        String status= p[5];
+        String assignedUnitId= p[6].equals("-") ? null : p[6];
+        String extra1= p[7];
+        String extra2= p[8];
+
+        Incident incident;
+        switch (type) {
+            case "MEDICAL":
+                incident=new MedicalIncident(id, description, distance, severity,
+                        Integer.parseInt(extra1), Integer.parseInt(extra2));
+                break;
+            case "FIRE":
+                incident=new FireIncident(id, description, distance, severity,
+                        Double.parseDouble(extra1), Boolean.parseBoolean(extra2));
+                break;
+            case "INFRASTRUCTURE":
+                incident=new InfrastructureIncident(id, description, distance, severity,
+                        Integer.parseInt(extra1), Boolean.parseBoolean(extra2));
+                break;
+            case "SEARCH":
+                incident=new SearchIncident(id, description, distance, severity,
+                        Integer.parseInt(extra1), Double.parseDouble(extra2));
+                break;
+            case "SECURITY":
+                incident = new SecurityIncident(id, description, distance, severity,
+                        Integer.parseInt(extra1), Boolean.parseBoolean(extra2));
+                break;
+            default:
+                incident=new Incident(id, description, distance, severity);
+        }
+
+        incident.restoreStatus(status, assignedUnitId);
+        return incident;
+
+    }
+
+}
